@@ -1,4 +1,5 @@
 import html, pathlib, re, sys
+from collections import Counter
 
 writing = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "../writing")
 page = pathlib.Path(__file__).with_name("index.html")
@@ -9,9 +10,11 @@ def parse(path):
     title = next(l[2:].strip() for l in lines if l.startswith("# "))
     venue_line = next(l[3:].strip() for l in lines if l.startswith("## "))
     venue, _, year = venue_line.rpartition(" - ")
-    links = dict(re.findall(r"\[([^\]]+)\]\((https?://[^)]+)\)", path.read_text(encoding="utf-8")))
-    url = links.get("Source") or next(iter(links.values()), "")
-    return {"title": title.rstrip("."), "venue": venue.strip(), "year": year.strip(), "url": url}
+    text = path.read_text(encoding="utf-8")
+    urls = text.split("## Urls", 1)[1] if "## Urls" in text else ""
+    links = dict(re.findall(r"\[([^\]]+)\]\((https?://[^)]+)\)", urls))
+    url = links.get("Source") or next((u for n, u in links.items() if "scholar" not in u), "") or next(iter(links.values()), "")
+    return {"title": title.rstrip("."), "venue": venue.strip(), "year": year.strip(), "url": url, "links": list(links.values())}
 
 
 def item(p):
@@ -35,7 +38,14 @@ block = "\n".join([
     "  <!-- publications:end -->",
 ])
 
+talks = sorted((parse(f) for f in writing.glob("talks/*.md")), key=lambda p: (p["year"], p["title"]), reverse=True)
+shared = Counter(u for t in talks for u in set(t["links"]))
+for t in talks:
+    t["url"] = next((u for u in t["links"] if shared[u] == 1), "")
+talk_block = "\n".join(["<!-- talks:start -->", '  <ul class="pubs">', *map(item, talks), "  </ul>", "  <!-- talks:end -->"])
+
 src = page.read_text(encoding="utf-8")
 out = re.sub(r"<!-- publications:start -->.*?<!-- publications:end -->", lambda _: block, src, flags=re.S)
+out = re.sub(r"<!-- talks:start -->.*?<!-- talks:end -->", lambda _: talk_block, out, flags=re.S)
 page.write_text(out, encoding="utf-8")
-print(f"{len(papers)} papers, {len(theses)} theses")
+print(f"{len(papers)} papers, {len(theses)} theses, {len(talks)} talks")
