@@ -8,6 +8,10 @@ on:
     branches: [main]
     paths: [build.py]
 
+concurrency:
+  group: build
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
